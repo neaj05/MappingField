@@ -4,3 +4,9 @@ autopep8
 
 # App
 flask
+Flask-SQLAlchemy
+Shapely
+Flask-Login
+Flask-Bcrypt
+python-dotenv
+pyproj

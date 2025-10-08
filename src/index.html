@@ -1,12 +1,435 @@
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hello World</title>
-  </head>
 
-  <body>
-    <h1>Hello World</h1>
-  </body>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cartographie de Parcelles Forestières</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #2E7D32; /* Deep Green */
+            --secondary-color: #6D4C41; /* Brown */
+            --background-color: #F1F8E9; /* Light Greenish White */
+            --sidebar-bg: #E8F5E9;
+            --text-color: #3E2723; /* Dark Brown */
+            --white-color: #FFFFFF;
+            --border-color: #A5D6A7;
+            --active-color: #A5D6A7;
+            --error-color: #C62828;
+            --shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        body { 
+            font-family: 'Roboto', sans-serif; 
+            margin: 0; 
+            background-color: var(--background-color);
+            color: var(--text-color);
+        }
+
+        #auth-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background-image: url('https://images.unsplash.com/photo-1448375240586-882707db888b?q=80&w=2070&auto=format&fit=crop');
+            background-size: cover;
+            background-position: center;
+        }
+
+        #login-box {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            width: 320px;
+            text-align: center;
+        }
+
+        #login-box h2 {
+            color: var(--primary-color);
+            margin-bottom: 25px;
+        }
+
+        header { 
+            background-color: var(--primary-color); 
+            color: var(--white-color); 
+            padding: 12px 25px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+            box-shadow: var(--shadow);
+        }
+
+        main { 
+            display: flex; 
+            height: calc(100vh - 58px); 
+        }
+
+        #sidebar { 
+            width: 350px; 
+            background-color: var(--sidebar-bg); 
+            padding: 20px; 
+            overflow-y: auto; 
+            border-right: 1px solid var(--border-color);
+        }
+        
+        #map-container { flex: 1; }
+        #map { height: 100%; width: 100%; }
+
+        h1, h2 { font-weight: 500; }
+        h2 { 
+            border-bottom: 2px solid var(--border-color); 
+            padding-bottom: 10px; 
+            color: var(--primary-color);
+        }
+        
+        ul { list-style-type: none; padding: 0; }
+        
+        li.parcel-item { 
+            background: var(--white-color); 
+            padding: 12px; 
+            margin-bottom: 10px; 
+            border-radius: 8px; 
+            cursor: pointer; 
+            border: 1px solid var(--border-color);
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        
+        li.parcel-item:hover { 
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        
+        .parcel-item.active { 
+            background-color: var(--active-color); 
+            border-color: var(--primary-color);
+            font-weight: 500;
+        }
+        
+        button { 
+            display: block; 
+            width: 100%; 
+            padding: 12px; 
+            margin-top: 15px; 
+            background-color: var(--primary-color); 
+            color: white; 
+            border: none; 
+            border-radius: 8px; 
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 500;
+            transition: background-color 0.2s ease;
+        }
+        
+        button:disabled { 
+            background-color: #BDBDBD; 
+            cursor: not-allowed;
+        }
+        
+        button:hover:not(:disabled) { 
+            background-color: #1B5E20; /* Darker Green */
+        }
+        
+        input { 
+            width: 100%;
+            padding: 12px; 
+            margin-bottom: 15px; 
+            border: 1px solid var(--border-color); 
+            border-radius: 8px;
+            box-sizing: border-box; /* Important for padding and width calculation */
+            font-size: 15px;
+        }
+        
+        #app-container { display: none; }
+
+        #user-info { 
+            display: flex;
+            align-items: center;
+        }
+
+        #username-display {
+            margin-right: 15px;
+            font-weight: 500;
+        }
+        
+        #logout-btn {
+            width: auto;
+            padding: 8px 15px;
+            background-color: var(--secondary-color);
+        }
+        #logout-btn:hover {
+            background-color: #4E342E; /* Darker Brown */
+        }
+
+        #register-btn {
+            background-color: var(--secondary-color);
+        }
+        #register-btn:hover {
+            background-color: #4E342E;
+        }
+
+        #status-message {
+            margin-top: 15px;
+            font-style: italic;
+            color: #555;
+        }
+
+        #auth-message {
+            margin-top: 15px;
+            color: var(--error-color);
+            font-weight: 500;
+        }
+
+    </style>
+</head>
+<body>
+    <div id="auth-container">
+        <div id="login-box">
+            <h2>Connexion</h2>
+            <input type="text" id="username" placeholder="Nom d'utilisateur" required>
+            <input type="password" id="password" placeholder="Mot de passe" required>
+            <button id="login-btn">Se Connecter</button>
+            <button id="register-btn">S'inscrire</button>
+            <p id="auth-message"></p>
+        </div>
+    </div>
+
+    <div id="app-container">
+        <header>
+            <h1>Parcelles Forestières</h1>
+            <div id="user-info">
+                <span id="username-display"></span>
+                <button id="logout-btn">Déconnexion</button>
+            </div>
+        </header>
+        <main>
+            <div id="sidebar">
+                <h2>Mes Parcelles</h2>
+                <div id="new-parcel-div">
+                    <input type="text" id="parcel-name-input" placeholder="Nom de la nouvelle parcelle">
+                    <button id="create-parcel-btn">Créer une Parcelle</button>
+                </div>
+                <ul id="parcels-list"></ul>
+                <hr style="border-color: var(--border-color); border-top: none; margin: 20px 0;">
+                <p id="status-message"></p>
+                <button id="add-point-btn" disabled>Ajouter Point GPS Actuel</button>
+            </div>
+            <div id="map-container">
+                <div id="map"></div>
+            </div>
+        </main>
+    </div>
+    
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- DOM Elements ---
+        const authContainer = document.getElementById('auth-container');
+        const appContainer = document.getElementById('app-container');
+        const usernameInput = document.getElementById('username');
+        const passwordInput = document.getElementById('password');
+        const loginBtn = document.getElementById('login-btn');
+        const registerBtn = document.getElementById('register-btn');
+        const logoutBtn = document.getElementById('logout-btn');
+        const authMessage = document.getElementById('auth-message');
+        const usernameDisplay = document.getElementById('username-display');
+        const parcelNameInput = document.getElementById('parcel-name-input');
+        const createParcelBtn = document.getElementById('create-parcel-btn');
+        const parcelsList = document.getElementById('parcels-list');
+        const addPointBtn = document.getElementById('add-point-btn');
+        const statusMessage = document.getElementById('status-message');
+
+        let map, userMarker, selectedParcelId = null, parcelLayers = {};
+        let currentLatitude = 0, currentLongitude = 0;
+
+        // --- 1. Authentication Logic ---
+        async function handleAuth(action) {
+            const username = usernameInput.value.trim();
+            const password = passwordInput.value.trim();
+            if (!username || !password) {
+                authMessage.textContent = 'Nom d\'utilisateur et mot de passe requis.';
+                return;
+            }
+            try {
+                const response = await fetch(`/api/${action}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Une erreur est survenue.');
+                
+                if (action === 'register') {
+                    authMessage.textContent = 'Inscription réussie ! Vous pouvez maintenant vous connecter.';
+                } else { // login
+                    await checkLoginStatus();
+                }
+            } catch (error) {
+                authMessage.textContent = error.message;
+            }
+        }
+
+        async function checkLoginStatus() {
+            try {
+                const response = await fetch('/api/user');
+                if (!response.ok) throw new Error('Not logged in');
+                const user = await response.json();
+                
+                authContainer.style.display = 'none';
+                appContainer.style.display = 'block';
+                usernameDisplay.textContent = `Utilisateur: ${user.username}`;
+                
+                initializeApp(); // Start the main app
+
+            } catch (error) {
+                authContainer.style.display = 'flex';
+                appContainer.style.display = 'none';
+            }
+        }
+
+        async function logout() {
+            await fetch('/api/logout');
+            window.location.reload();
+        }
+
+        loginBtn.addEventListener('click', () => handleAuth('login'));
+        registerBtn.addEventListener('click', () => handleAuth('register'));
+        logoutBtn.addEventListener('click', logout);
+
+        // --- 2. Main App Initialization ---
+        function initializeApp() {
+            map = L.map('map').setView([46.603354, 1.888334], 6);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            }).addTo(map);
+
+            userMarker = L.marker([0, 0]).addTo(map);
+            
+            if (navigator.geolocation) {
+                navigator.geolocation.watchPosition(updateLocation, handleLocationError, { enableHighAccuracy: true });
+            } else {
+                statusMessage.textContent = "La géolocalisation n'est pas supportée.";
+            }
+
+            fetchParcels();
+        }
+
+        // --- 3. GPS & Map Logic ---
+        function updateLocation(position) {
+            currentLatitude = position.coords.latitude;
+            currentLongitude = position.coords.longitude;
+            statusMessage.textContent = `📍 Position: ${currentLatitude.toFixed(5)}, ${currentLongitude.toFixed(5)}`;
+            userMarker.setLatLng([currentLatitude, currentLongitude]);
+            if (selectedParcelId) addPointBtn.disabled = false;
+        }
+
+        function handleLocationError(error) {
+            statusMessage.textContent = `Erreur GPS: ${error.message}`;
+            addPointBtn.disabled = true;
+        }
+
+        // --- 4. API Communication (Parcels) ---
+        async function fetchParcels() {
+            const response = await fetch('/api/parcels');
+            if (response.status === 401) { logout(); return; } // Auto-logout if session expires
+            const parcels = await response.json();
+            renderParcelsList(parcels);
+        }
+
+        async function createParcel() {
+            const name = parcelNameInput.value.trim();
+            if (!name) return;
+            await fetch('/api/parcels', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+            parcelNameInput.value = '';
+            fetchParcels();
+        }
+
+        async function addPoint() {
+            if (!selectedParcelId) return;
+            addPointBtn.disabled = true;
+            const response = await fetch(`/api/parcels/${selectedParcelId}/points`, { 
+                method: 'POST', 
+                headers: { 'Content-Type': 'application/json' }, 
+                body: JSON.stringify({ latitude: currentLatitude, longitude: currentLongitude })
+            });
+            if (!response.ok) { console.error('Failed to add point'); return; }
+            
+            fetchAndDisplayParcel(selectedParcelId);
+            fetchParcels(); // To update area in the list
+            addPointBtn.disabled = false;
+        }
+
+        async function fetchAndDisplayParcel(parcelId) {
+            const response = await fetch(`/api/parcels/${parcelId}`);
+            if (!response.ok) return;
+            const parcel = await response.json();
+
+            if (parcelLayers[parcelId]) map.removeLayer(parcelLayers[parcelId]);
+
+            const layerGroup = new L.LayerGroup();
+            const latLngs = parcel.points.map(p => [p.lat, p.lon]);
+
+            latLngs.forEach(latLng => L.circleMarker(latLng, { radius: 5, color: '#6D4C41' }).addTo(layerGroup));
+
+            if (latLngs.length > 2) {
+                const polygon = L.polygon(latLngs, { color: '#2E7D32', weight: 2, fillOpacity: 0.5 }).addTo(layerGroup);
+                const areaInHectares = parcel.area / 10000;
+                if(areaInHectares > 0) {
+                    polygon.bindTooltip(`Superficie: ${areaInHectares.toFixed(4)} ha`, { permanent: true, direction: 'center', className: 'leaflet-tooltip-own' }).openTooltip();
+                }
+            }
+            
+            layerGroup.addTo(map);
+            parcelLayers[parcelId] = layerGroup;
+
+            if (latLngs.length > 0) map.fitBounds(L.latLngBounds(latLngs), { padding: [50, 50] });
+        }
+
+        // --- 5. UI Rendering ---
+        function renderParcelsList(parcels) {
+            parcelsList.innerHTML = '';
+            parcels.forEach(parcel => {
+                const li = document.createElement('li');
+                li.className = 'parcel-item';
+                const areaInHectares = parcel.area / 10000;
+                li.innerHTML = `<strong>${parcel.name}</strong><br><small>${areaInHectares.toFixed(4)} ha</small>`;
+                li.dataset.parcelId = parcel.id;
+                if (parcel.id === selectedParcelId) li.classList.add('active');
+                parcelsList.appendChild(li);
+            });
+        }
+        
+        // --- 6. Event Listeners ---
+        createParcelBtn.addEventListener('click', createParcel);
+        addPointBtn.addEventListener('click', addPoint);
+
+        parcelsList.addEventListener('click', (event) => {
+            const li = event.target.closest('.parcel-item');
+            if (li) {
+                const parcelId = parseInt(li.dataset.parcelId);
+                Object.values(parcelLayers).forEach(layer => map.removeLayer(layer));
+
+                selectedParcelId = (selectedParcelId === parcelId) ? null : parcelId;
+                addPointBtn.disabled = !selectedParcelId;
+
+                if (selectedParcelId) fetchAndDisplayParcel(selectedParcelId);
+                // We call fetchParcels to re-render the list and show the 'active' state correctly
+                renderParcelsList(Array.from(parcelsList.children).map(item => ({
+                    id: parseInt(item.dataset.parcelId),
+                    name: item.querySelector('strong').textContent,
+                    area: parseFloat(item.querySelector('small').textContent) * 10000
+                })));
+            }
+        });
+
+        // --- Initial Check ---
+        checkLoginStatus();
+    });
+    </script>
+</body>
 </html>
