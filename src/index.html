@@ -21,6 +21,7 @@
             --active-color: #A5D6A7;
             --error-color: #C62828;
             --shadow: 0 4px 8px rgba(0,0,0,0.1);
+            --action-color: #FF8F00; /* Amber for action button */
         }
 
         body { 
@@ -62,6 +63,8 @@
             justify-content: space-between; 
             align-items: center;
             box-shadow: var(--shadow);
+            z-index: 1000;
+            position: relative;
         }
 
         main { 
@@ -94,10 +97,14 @@
             padding: 12px; 
             margin-bottom: 10px; 
             border-radius: 8px; 
-            cursor: pointer; 
             border: 1px solid var(--border-color);
             transition: all 0.2s ease-in-out;
             box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            display: flex;
+            flex-direction: column;
+        }
+        .parcel-info {
+            cursor: pointer;
         }
         
         li.parcel-item:hover { 
@@ -111,19 +118,50 @@
             font-weight: 500;
         }
         
-        button { 
-            display: block; 
-            width: 100%; 
-            padding: 12px; 
-            margin-top: 15px; 
-            background-color: var(--primary-color); 
-            color: white; 
-            border: none; 
-            border-radius: 8px; 
+        button, .btn-small {
+            display: block;
+            width: 100%;
+            padding: 12px;
+            margin-top: 15px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 8px;
             cursor: pointer;
             font-size: 16px;
             font-weight: 500;
             transition: background-color 0.2s ease;
+            text-align: center;
+        }
+        
+        .parcel-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 10px;
+        }
+
+        .btn-small {
+            width: auto;
+            padding: 5px 10px;
+            font-size: 12px;
+            margin: 0 0 0 5px;
+        }
+
+        .btn-edit {
+            background-color: var(--action-color);
+        }
+        .btn-edit:hover { background-color: #FFB300; }
+
+        .btn-delete {
+            background-color: var(--error-color);
+        }
+        .btn-delete:hover { background-color: #E53935; }
+
+        #save-points-btn {
+            background-color: var(--action-color);
+        }
+        #save-points-btn:hover:not(:disabled) {
+            background-color: #FF6F00; /* Darker Amber */
         }
         
         button:disabled { 
@@ -177,12 +215,21 @@
             margin-top: 15px;
             font-style: italic;
             color: #555;
+            text-align: center;
         }
 
         #auth-message {
             margin-top: 15px;
             color: var(--error-color);
             font-weight: 500;
+        }
+
+        .leaflet-tooltip-own {
+            background: rgba(255, 255, 255, 0.8);
+            border: 1px solid var(--primary-color);
+            color: var(--text-color);
+            box-shadow: none;
+            font-weight: bold;
         }
 
     </style>
@@ -216,8 +263,11 @@
                 </div>
                 <ul id="parcels-list"></ul>
                 <hr style="border-color: var(--border-color); border-top: none; margin: 20px 0;">
-                <p id="status-message"></p>
-                <button id="add-point-btn" disabled>Ajouter Point GPS Actuel</button>
+                <div id="parcel-controls" style="display: none;">
+                    <p id="status-message"></p>
+                    <button id="add-point-btn">Ajouter Point GPS Actuel</button>
+                    <button id="save-points-btn" style="display: none;">Enregistrer et Calculer</button>
+                </div>
             </div>
             <div id="map-container">
                 <div id="map"></div>
@@ -231,26 +281,29 @@
         // --- DOM Elements ---
         const authContainer = document.getElementById('auth-container');
         const appContainer = document.getElementById('app-container');
-        const usernameInput = document.getElementById('username');
-        const passwordInput = document.getElementById('password');
         const loginBtn = document.getElementById('login-btn');
         const registerBtn = document.getElementById('register-btn');
         const logoutBtn = document.getElementById('logout-btn');
         const authMessage = document.getElementById('auth-message');
         const usernameDisplay = document.getElementById('username-display');
-        const parcelNameInput = document.getElementById('parcel-name-input');
         const createParcelBtn = document.getElementById('create-parcel-btn');
         const parcelsList = document.getElementById('parcels-list');
-        const addPointBtn = document.getElementById('add-point-btn');
         const statusMessage = document.getElementById('status-message');
+        const parcelControls = document.getElementById('parcel-controls');
+        const addPointBtn = document.getElementById('add-point-btn');
+        const savePointsBtn = document.getElementById('save-points-btn');
+        const parcelNameInput = document.getElementById('parcel-name-input');
 
         let map, userMarker, selectedParcelId = null, parcelLayers = {};
         let currentLatitude = 0, currentLongitude = 0;
+        let localPoints = [];
+        let localPointsLayer = new L.LayerGroup();
+        let localPolygon = null; // To hold the temporary polygon
 
         // --- 1. Authentication Logic ---
         async function handleAuth(action) {
-            const username = usernameInput.value.trim();
-            const password = passwordInput.value.trim();
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value.trim();
             if (!username || !password) {
                 authMessage.textContent = 'Nom d\'utilisateur et mot de passe requis.';
                 return;
@@ -262,16 +315,12 @@
                     body: JSON.stringify({ username, password })
                 });
                 const data = await response.json();
-                if (!response.ok) throw new Error(data.error || 'Une erreur est survenue.');
-                
-                if (action === 'register') {
-                    authMessage.textContent = 'Inscription réussie ! Vous pouvez maintenant vous connecter.';
-                } else { // login
-                    await checkLoginStatus();
-                }
-            } catch (error) {
-                authMessage.textContent = error.message;
-            }
+                if (response.ok) {
+                    if (action === 'register') {
+                        authMessage.textContent = 'Inscription réussie ! Vous pouvez maintenant vous connecter.';
+                    } else { await checkLoginStatus(); }
+                } else { throw new Error(data.error || 'Une erreur est survenue.'); }
+            } catch (error) { authMessage.textContent = error.message; }
         }
 
         async function checkLoginStatus() {
@@ -279,13 +328,10 @@
                 const response = await fetch('/api/user');
                 if (!response.ok) throw new Error('Not logged in');
                 const user = await response.json();
-                
                 authContainer.style.display = 'none';
                 appContainer.style.display = 'block';
                 usernameDisplay.textContent = `Utilisateur: ${user.username}`;
-                
-                initializeApp(); // Start the main app
-
+                initializeApp();
             } catch (error) {
                 authContainer.style.display = 'flex';
                 appContainer.style.display = 'none';
@@ -297,25 +343,18 @@
             window.location.reload();
         }
 
-        loginBtn.addEventListener('click', () => handleAuth('login'));
-        registerBtn.addEventListener('click', () => handleAuth('register'));
-        logoutBtn.addEventListener('click', logout);
-
         // --- 2. Main App Initialization ---
         function initializeApp() {
             map = L.map('map').setView([46.603354, 1.888334], 6);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            }).addTo(map);
-
-            userMarker = L.marker([0, 0]).addTo(map);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+            map.addLayer(localPointsLayer);
+            userMarker = L.marker([0, 0], { zIndexOffset: 1000 }).addTo(map);
             
             if (navigator.geolocation) {
                 navigator.geolocation.watchPosition(updateLocation, handleLocationError, { enableHighAccuracy: true });
             } else {
                 statusMessage.textContent = "La géolocalisation n'est pas supportée.";
             }
-
             fetchParcels();
         }
 
@@ -325,7 +364,7 @@
             currentLongitude = position.coords.longitude;
             statusMessage.textContent = `📍 Position: ${currentLatitude.toFixed(5)}, ${currentLongitude.toFixed(5)}`;
             userMarker.setLatLng([currentLatitude, currentLongitude]);
-            if (selectedParcelId) addPointBtn.disabled = false;
+            addPointBtn.disabled = false;
         }
 
         function handleLocationError(error) {
@@ -333,10 +372,10 @@
             addPointBtn.disabled = true;
         }
 
-        // --- 4. API Communication (Parcels) ---
+        // --- 4. API Communication & Parcel Logic ---
         async function fetchParcels() {
             const response = await fetch('/api/parcels');
-            if (response.status === 401) { logout(); return; } // Auto-logout if session expires
+            if (response.status === 401) { logout(); return; }
             const parcels = await response.json();
             renderParcelsList(parcels);
         }
@@ -349,19 +388,82 @@
             fetchParcels();
         }
 
-        async function addPoint() {
-            if (!selectedParcelId) return;
+        async function updateParcel(id, oldName) {
+            const newName = prompt("Entrez le nouveau nom de la parcelle :", oldName);
+            if (newName && newName.trim() !== oldName) {
+                await fetch(`/api/parcels/${id}`, { 
+                    method: 'PUT', 
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: newName.trim() })
+                });
+                fetchParcels();
+            }
+        }
+
+        async function deleteParcel(id, name) {
+            if (confirm(`Êtes-vous sûr de vouloir supprimer la parcelle "${name}" ?`)) {
+                await fetch(`/api/parcels/${id}`, { method: 'DELETE' });
+                if (selectedParcelId === id) {
+                    selectedParcelId = null;
+                    parcelControls.style.display = 'none';
+                    Object.values(parcelLayers).forEach(layer => map.removeLayer(layer));
+                    localPointsLayer.clearLayers();
+                    localPolygon = null;
+                }
+                fetchParcels();
+            }
+        }
+
+        function addLocalPoint() {
+            const newPoint = { lat: currentLatitude, lon: currentLongitude };
+            localPoints.push(newPoint);
+
+            // Draw visual feedback for the new point
+            L.circleMarker(newPoint, { radius: 5, color: 'orange' }).addTo(localPointsLayer);
+
+            // If a temporary polygon exists, remove it
+            if (localPolygon) {
+                localPointsLayer.removeLayer(localPolygon);
+            }
+
+            // If we have enough points, draw a new temporary polygon
+            if (localPoints.length > 2) {
+                const latLngs = localPoints.map(p => [p.lat, p.lon]);
+                localPolygon = L.polygon(latLngs, {
+                    color: 'orange',
+                    weight: 3,
+                    dashArray: '5, 10',
+                    fillOpacity: 0.2
+                }).addTo(localPointsLayer);
+            }
+            
+            if (localPoints.length > 0) {
+                savePointsBtn.style.display = 'block';
+            }
+        }
+
+        async function savePointsToServer() {
+            if (!selectedParcelId || localPoints.length === 0) return;
+
             addPointBtn.disabled = true;
+            savePointsBtn.disabled = true;
+
             const response = await fetch(`/api/parcels/${selectedParcelId}/points`, { 
                 method: 'POST', 
                 headers: { 'Content-Type': 'application/json' }, 
-                body: JSON.stringify({ latitude: currentLatitude, longitude: currentLongitude })
+                body: JSON.stringify({ points: localPoints })
             });
-            if (!response.ok) { console.error('Failed to add point'); return; }
-            
-            fetchAndDisplayParcel(selectedParcelId);
-            fetchParcels(); // To update area in the list
+
+            if (response.ok) {
+                localPoints = [];
+                localPointsLayer.clearLayers();
+                localPolygon = null; // Reset temp polygon
+                savePointsBtn.style.display = 'none';
+                await fetchAndDisplayParcel(selectedParcelId); // Refresh the main polygon
+                await fetchParcels(); // To update area in the list
+            }
             addPointBtn.disabled = false;
+            savePointsBtn.disabled = false;
         }
 
         async function fetchAndDisplayParcel(parcelId) {
@@ -369,12 +471,13 @@
             if (!response.ok) return;
             const parcel = await response.json();
 
+            // Clear previous polygon before drawing new one
             if (parcelLayers[parcelId]) map.removeLayer(parcelLayers[parcelId]);
 
             const layerGroup = new L.LayerGroup();
             const latLngs = parcel.points.map(p => [p.lat, p.lon]);
 
-            latLngs.forEach(latLng => L.circleMarker(latLng, { radius: 5, color: '#6D4C41' }).addTo(layerGroup));
+            latLngs.forEach(latLng => L.circleMarker(latLng, { radius: 4, color: '#6D4C41', weight: 1, opacity: 0.8 }).addTo(layerGroup));
 
             if (latLngs.length > 2) {
                 const polygon = L.polygon(latLngs, { color: '#2E7D32', weight: 2, fillOpacity: 0.5 }).addTo(layerGroup);
@@ -387,47 +490,77 @@
             layerGroup.addTo(map);
             parcelLayers[parcelId] = layerGroup;
 
-            if (latLngs.length > 0) map.fitBounds(L.latLngBounds(latLngs), { padding: [50, 50] });
+            if (latLngs.length > 0) map.fitBounds(L.latLngBounds(latLngs).pad(0.1));
         }
 
-        // --- 5. UI Rendering ---
+        // --- 5. UI Rendering & Event Listeners ---
         function renderParcelsList(parcels) {
             parcelsList.innerHTML = '';
             parcels.forEach(parcel => {
                 const li = document.createElement('li');
                 li.className = 'parcel-item';
-                const areaInHectares = parcel.area / 10000;
-                li.innerHTML = `<strong>${parcel.name}</strong><br><small>${areaInHectares.toFixed(4)} ha</small>`;
                 li.dataset.parcelId = parcel.id;
+
+                const areaInHectares = parcel.area / 10000;
+                
+                li.innerHTML = `
+                    <div class="parcel-info">
+                        <strong>${parcel.name}</strong><br>
+                        <small>${areaInHectares.toFixed(4)} ha</small>
+                    </div>
+                    <div class="parcel-actions">
+                        <button class="btn-small btn-edit">Modifier</button>
+                        <button class="btn-small btn-delete">Supprimer</button>
+                    </div>
+                `;
+
                 if (parcel.id === selectedParcelId) li.classList.add('active');
+                
                 parcelsList.appendChild(li);
             });
         }
         
-        // --- 6. Event Listeners ---
+        loginBtn.addEventListener('click', () => handleAuth('login'));
+        registerBtn.addEventListener('click', () => handleAuth('register'));
+        logoutBtn.addEventListener('click', logout);
         createParcelBtn.addEventListener('click', createParcel);
-        addPointBtn.addEventListener('click', addPoint);
+        addPointBtn.addEventListener('click', addLocalPoint);
+        savePointsBtn.addEventListener('click', savePointsToServer);
 
         parcelsList.addEventListener('click', (event) => {
-            const li = event.target.closest('.parcel-item');
-            if (li) {
-                const parcelId = parseInt(li.dataset.parcelId);
+            const target = event.target;
+            const li = target.closest('.parcel-item');
+            if (!li) return;
+
+            const parcelId = parseInt(li.dataset.parcelId);
+            const parcelName = li.querySelector('.parcel-info strong').textContent;
+
+            if (target.classList.contains('btn-edit')) {
+                updateParcel(parcelId, parcelName);
+            } else if (target.classList.contains('btn-delete')) {
+                deleteParcel(parcelId, parcelName);
+            } else {
+                 // Clear local points and temp polygon when switching parcels
+                localPoints = [];
+                localPointsLayer.clearLayers();
+                localPolygon = null;
+                savePointsBtn.style.display = 'none';
+
                 Object.values(parcelLayers).forEach(layer => map.removeLayer(layer));
 
-                selectedParcelId = (selectedParcelId === parcelId) ? null : parcelId;
-                addPointBtn.disabled = !selectedParcelId;
-
-                if (selectedParcelId) fetchAndDisplayParcel(selectedParcelId);
-                // We call fetchParcels to re-render the list and show the 'active' state correctly
-                renderParcelsList(Array.from(parcelsList.children).map(item => ({
-                    id: parseInt(item.dataset.parcelId),
-                    name: item.querySelector('strong').textContent,
-                    area: parseFloat(item.querySelector('small').textContent) * 10000
-                })));
+                if (selectedParcelId === parcelId) {
+                    selectedParcelId = null;
+                    parcelControls.style.display = 'none';
+                } else {
+                    selectedParcelId = parcelId;
+                    parcelControls.style.display = 'block';
+                    addPointBtn.disabled = true; // Disabled until GPS is ready
+                    fetchAndDisplayParcel(selectedParcelId);
+                }
+                fetchParcels(); // Re-render to update active state
             }
         });
 
-        // --- Initial Check ---
         checkLoginStatus();
     });
     </script>

@@ -15,7 +15,7 @@ load_dotenv() # Load environment variables from .env
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY")
 project_dir = os.path.dirname(os.path.abspath(__file__))
-database_file = "sqlite:///{}".format(os.path.join(project_dir, "parcelles.db"))
+database_file = "sqlite:///{}" .format(os.path.join(project_dir, "parcelles.db"))
 app.config["SQLALCHEMY_DATABASE_URI"] = database_file
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
@@ -58,7 +58,12 @@ def calculate_area(points):
     if len(points) < 3:
         return 0.0
 
-    polygon = Polygon([(p.longitude, p.latitude) for p in points])
+    # The points can be a list of dictionaries or a list of GPSPoint objects
+    if isinstance(points[0], dict):
+        polygon = Polygon([(p['lon'], p['lat']) for p in points])
+    else:
+        polygon = Polygon([(p.longitude, p.latitude) for p in points])
+
     transformer = Transformer.from_crs("EPSG:4326", "epsg:6933", always_xy=True)
     projected_polygon = shapely_transform(transformer.transform, polygon)
     return projected_polygon.area
@@ -124,31 +129,55 @@ def get_parcels():
 
 @app.route("/api/parcels/<int:parcel_id>/points", methods=['POST'])
 @login_required
-def add_point_to_parcel(parcel_id):
+def add_points_to_parcel(parcel_id):
     parcel = Parcel.query.get_or_404(parcel_id)
     if parcel.user_id != current_user.id:
         return jsonify({'error': 'Unauthorized'}), 403
         
     data = request.get_json()
-    if not data or 'latitude' not in data or 'longitude' not in data:
-        return jsonify({'error': 'Coordonnées (latitude, longitude) requises'}), 400
+    points_data = data.get('points')
+    if not points_data or not isinstance(points_data, list):
+        return jsonify({'error': 'Une liste de points est requise'}), 400
 
-    new_point = GPSPoint(latitude=data['latitude'], longitude=data['longitude'], parcel_id=parcel.id)
-    db.session.add(new_point)
-
-    all_points = parcel.points + [new_point]
+    # Add the new points to the existing ones
+    for point_data in points_data:
+        new_point = GPSPoint(
+            latitude=point_data['lat'], 
+            longitude=point_data['lon'], 
+            parcel_id=parcel.id
+        )
+        db.session.add(new_point)
+    
+    # Recalculate area with all points
+    all_points = parcel.points # This includes the newly added but not-yet-committed points
     parcel.area = calculate_area(all_points)
     
     db.session.commit()
     
-    return jsonify({'id': new_point.id, 'new_area': parcel.area}), 201
+    return jsonify({'message': f'{len(points_data)} points ajoutés.', 'new_area': parcel.area}), 201
 
-@app.route("/api/parcels/<int:parcel_id>", methods=['GET'])
+@app.route("/api/parcels/<int:parcel_id>", methods=['GET', 'PUT', 'DELETE'])
 @login_required
-def get_parcel_details(parcel_id):
+def parcel_detail_crud(parcel_id):
     parcel = Parcel.query.get_or_404(parcel_id)
     if parcel.user_id != current_user.id:
         return jsonify({'error': 'Unauthorized'}), 403
-        
-    points = [{'lat': pt.latitude, 'lon': pt.longitude} for pt in parcel.points]
-    return jsonify({'id': parcel.id, 'name': parcel.name, 'area': parcel.area, 'points': points})
+
+    if request.method == 'GET':
+        points = [{'lat': pt.latitude, 'lon': pt.longitude} for pt in parcel.points]
+        return jsonify({'id': parcel.id, 'name': parcel.name, 'area': parcel.area, 'points': points})
+
+    if request.method == 'PUT':
+        data = request.get_json()
+        new_name = data.get('name')
+        if not new_name or not new_name.strip():
+            return jsonify({'error': 'Le nom ne peut pas être vide'}), 400
+        parcel.name = new_name.strip()
+        db.session.commit()
+        return jsonify({'message': 'Parcelle mise à jour avec succès'})
+
+    if request.method == 'DELETE':
+        db.session.delete(parcel)
+        db.session.commit()
+        return jsonify({'message': 'Parcelle supprimée avec succès'})
+
